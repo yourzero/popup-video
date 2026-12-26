@@ -108,7 +108,7 @@ model sees it.
 ## Quick start
 
 ```bash
-git clone <this repo> && cd popup-video
+git clone https://github.com/yourzero/popup-video && cd popup-video
 cp .env.example .env && chmod 600 .env        # fill in: TV address, LLM endpoint, Jellyfin, media folder
 
 # 1. the overlay app (once)
