@@ -8,8 +8,9 @@ by design.
 
 <!-- PHOTO: a real photo or short GIF of the TV goes here -->
 
-<p align="center"><img src="docs/bubble.png" width="820" alt="A trivia bubble in the corner of a letterboxed film"></p>
-<p align="center"><sub>The pictures on this page are drawings for now. Real shots from the TV are on the way.</sub></p>
+<p align="center"><img src="docs/interstellar.jpg" width="820" alt="A scene from Interstellar with a trivia bubble about how its waves were made"></p>
+<p align="center"><sub>Interstellar (2014), with a bubble the pipeline wrote for this scene. Rendered from the film file with the
+bubble drawn to the overlay app's measurements. The other pictures on this page are drawings; shots from a real TV are on the way.</sub></p>
 
 It started as "wouldn't it be fun if films had those old music-video fact bubbles" and got out of hand over a few
 evenings of watching films. It is one person's living-room setup, made public as it is. Expect to tinker.
@@ -27,9 +28,12 @@ evenings of watching films. It is one person's living-room setup, made public as
 - **Automatic.** Start a film that has no bubbles yet and they get made while you watch; the first ones arrive
   after about five minutes.
 
-<p align="center"><img src="docs/see-through.png" width="820" alt="A see-through bubble over a full-height picture"></p>
+<p align="center">
+<img src="docs/bubble.png" width="49%" alt="A solid trivia bubble over the black bar of a letterboxed film">
+<img src="docs/see-through.png" width="49%" alt="A see-through bubble over a full-height picture">
+</p>
 
-Over a black letterbox bar the bubble is solid; where it would cover the picture it goes see-through.
+Left: over a black letterbox bar the bubble is solid. Right: where it would cover the picture it goes see-through.
 
 <sub>* Not actual frames. The bubbles are drawn to the overlay app's real measurements; the films were drawn by
 someone who has only read about them.</sub>
@@ -208,4 +212,5 @@ notice what is wrong or missing, say so, watch the fix arrive a few scenes later
 ## Licence
 
 MIT. The bubbles themselves are generated from Wikipedia and other public pages; the sample in `examples/` is
-there to show the format.
+there to show the format. The film still at the top belongs to the film's makers and is shown only to illustrate
+what the tool does.
