@@ -9,6 +9,7 @@ by design.
 <!-- PHOTO: a real photo or short GIF of the TV goes here -->
 
 <p align="center"><img src="docs/bubble.png" width="820" alt="A trivia bubble in the corner of a letterboxed film"></p>
+<p align="center"><sub>The pictures on this page are drawings for now. Real shots from the TV are on the way.</sub></p>
 
 It started as "wouldn't it be fun if films had those old music-video fact bubbles" and got out of hand over a few
 evenings of watching films. It is one person's living-room setup, made public as it is. Expect to tinker.
