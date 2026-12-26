@@ -1,0 +1,45 @@
+# popup-auto: makes the trivia file for a film or game that is being watched and has none. Optional.
+#   docker compose -f docker-compose.auto.yml up -d        (after searxng/ is up: it needs that network for web search)
+#
+# The player leaves a request in the state folder; auto_runner.py looks the item up in Jellyfin, gets its subtitles
+# through the Jellyfin API and runs the research and writing steps with the strict checks.
+# Deliberately weak: an ordinary user, no Docker socket, no media files, read-only root; it can write only work/,
+# cues/ and the state folder.
+services:
+  popup-auto:
+    container_name: popup-auto
+    image: python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+    restart: unless-stopped
+    init: true
+    user: "${RUN_AS:-1000:1000}"
+    read_only: true
+    command: ["python3", "-u", "-I", "/app/auto_runner.py"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: ${TZ:-UTC}
+      CUES: /app/cues
+      STATE: /state
+      AUTO_PER_DAY: "8"
+    volumes:
+      - .:/app:ro
+      - ./work:/app/work
+      - ./cues:/app/cues
+      - ${STATE_DIR:-./state}:/state
+    tmpfs:
+      - /tmp
+    networks:
+      - searxng_default
+    mem_limit: 512m
+    cpus: 1.0
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+        compress: "true"
+
+networks:
+  searxng_default:
+    external: true

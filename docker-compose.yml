@@ -1,0 +1,67 @@
+# popup-video: the player and the cue service. Settings come from .env beside this file (copy .env.example).
+#   docker compose up -d
+#
+# popup-video  reads what the TV box is playing (adb media session, or the Jellyfin session list) and posts the timed
+#              bubbles from cues/<film>.json to the overlay app on the box. It sends no input to the box.
+# popup-cues   optional: hands the same bubbles to a player app that wants to draw them itself (GET /v1/cues).
+# Code and cue files are mounted read-only from this folder; a new or edited cue file is picked up within 30 s.
+services:
+  popup-video:
+    container_name: popup-video
+    image: python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+    restart: unless-stopped
+    init: true
+    command: ["python3", "-u", "-I", "/app/popup.py"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: ${TZ:-UTC}
+      ADB: /platform-tools/adb
+      SHIELD: "${TV_ADB:?set TV_ADB in .env, for example 192.168.1.50:5555}"
+      CUES: /app/cues
+      STATE: /state
+    volumes:
+      - .:/app:ro
+      - ${STATE_DIR:-./state}:/state
+      - "${ADB_DIR:?set ADB_DIR in .env to the folder that holds the adb program}:/platform-tools:ro"
+      - "${ADB_KEY_DIR:?set ADB_KEY_DIR in .env to the folder with the adbkey the TV box has accepted}/adbkey:/root/.android/adbkey:ro"
+      - "${ADB_KEY_DIR}/adbkey.pub:/root/.android/adbkey.pub:ro"
+    mem_limit: 256m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+        compress: "true"
+
+  popup-cues:
+    container_name: popup-cues
+    image: python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+    restart: unless-stopped
+    init: true
+    user: "${RUN_AS:-1000:1000}"
+    read_only: true
+    command: ["python3", "-u", "-I", "/app/cue_server.py"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: ${TZ:-UTC}
+      CUES: /app/cues
+      CUE_PORT: "8765"
+      STATE: /state
+    ports:
+      - "8765:8765"            # plain HTTP, no login: keep it on your home network
+    volumes:
+      - .:/app:ro
+      - ${STATE_DIR:-./state}:/state
+    mem_limit: 128m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+        compress: "true"

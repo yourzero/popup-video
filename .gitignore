@@ -1,0 +1,17 @@
+# your settings and keys
+.env
+overlay-app/senders.txt
+state/
+searxng/config/
+# downloaded subtitles, gathered source text, frame data: large, regenerable, and not ours to publish
+work/
+# build output (overlay-app/build.sh makes it) and logs
+overlay-app/*.apk
+popup.log
+__pycache__/
+*.pyc
+# sample images contain film frames
+samples/*.png
+samples/*.jpg
+# your cue files: they list what you watched, and they quote their sources
+cues/

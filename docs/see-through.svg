@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540" role="img" aria-label="The same bubble, drawn see-through because it lies over the picture">
+<defs>
+<filter id="sh" x="-5%" y="-20%" width="110%" height="140%"><feDropShadow dx="0" dy="1" stdDeviation="1.2" flood-color="#000" flood-opacity="0.9"/></filter>
+<linearGradient id="dusk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#27335f"/><stop offset="0.55" stop-color="#d9785a"/><stop offset="1" stop-color="#f6c36b"/></linearGradient>
+</defs>
+<rect width="960" height="540" fill="#000"/>
+<rect width="960" height="540" fill="url(#dusk)"/><circle cx="640" cy="330" r="54" fill="#ffe2a0" opacity="0.95"/><path d="M0 380 L120 300 L210 350 L330 260 L470 370 L600 310 L760 390 L960 320 L960 540 L0 540Z" fill="#3b2f4f"/><path d="M0 440 L160 390 L340 430 L520 400 L700 450 L960 410 L960 540 L0 540Z" fill="#221c33"/><rect x="150" y="396" width="5" height="40" fill="#15111f"/><circle cx="152" cy="388" r="20" fill="#15111f"/><rect x="800" y="408" width="5" height="34" fill="#15111f"/><circle cx="802" cy="400" r="17" fill="#15111f"/>
+<rect x="24" y="24" width="432" height="86" rx="16" fill="#141A26" fill-opacity="0.25" stroke="#FFD54F" stroke-opacity="0.4" stroke-width="2"/>
+<text x="40" y="55" font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="17" fill="#fff" filter="url(#sh)">Over a full-height picture the bubble goes see-</text>
+<text x="40" y="75" font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="17" fill="#fff" filter="url(#sh)">through, so it covers less of the film. Over a black</text>
+<text x="40" y="95" font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="17" fill="#fff" filter="url(#sh)">letterbox bar it stays solid.</text>
+<rect x="0.5" y="0.5" width="959" height="539" fill="none" stroke="#2a2a2a"/>
+<text x="948" y="530" text-anchor="end" font-family="Roboto, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" fill="#777">Actual frame from a film you have definitely seen.*</text>
+</svg>

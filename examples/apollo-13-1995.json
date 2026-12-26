@@ -1,0 +1,33 @@
+{
+ "title": "Apollo 13",
+ "match": [
+  "Apollo 13"
+ ],
+ "note": "Sample: six of the bubbles the pipeline made for this film, to show the format. t = seconds into the film. Copy to cues/ to try the player.",
+ "cues": [
+  {
+   "t": 52.0,
+   "text": "The film's source book, Lost Moon, was being shopped to buyers before it was even written. Jim Lovell initially thought Kevin Costner should play him."
+  },
+  {
+   "t": 218.0,
+   "text": "Ron Howard's father Rance Howard plays the Lovell family minister. His brother Clint Howard appears as a White Team flight controller."
+  },
+  {
+   "t": 310.0,
+   "text": "Tom Hanks won back-to-back Best Actor Oscars for Philadelphia (1993) and Forrest Gump (1994)—only the second actor ever to do so, after Spencer Tracy."
+  },
+  {
+   "t": 708.0,
+   "text": "To create realistic weightlessness, Ron Howard obtained NASA permission for 3 hours and 54 minutes of filming in 612 zero-g maneuvers aboard a KC-135 aircraft."
+  },
+  {
+   "t": 817.0,
+   "text": "The spacecraft interiors were built by the Kansas Cosmosphere's Space Works, which also restored the actual Apollo 13 Command Module."
+  },
+  {
+   "t": 1512.0,
+   "text": "The actors playing flight controllers enrolled in a real Flight Controller School led by Gerry Griffin, an actual Apollo 13 flight director, and studied audiotapes from the mission."
+  }
+ ]
+}

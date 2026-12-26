@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Cue service: hands a film's bubbles to a player app that draws them itself, over plain HTTP on the LAN.
+
+    GET /v1/cues?jellyfinId=<item id>[&title=<name>&year=<yyyy>][&draws=1]
+        200 {"title": "...", "version": "<hash>", "cues": [{"t": 521.0, "text": "...", "kind": "trivia"|"take", "dur": 9}],
+             "picture": {"bar": 140, "screenHeight": 1080}}     picture: only once measured (black bar top and bottom, px)
+        kinds=trivia,take,play (optional): which cue kinds the client can draw. Without it only "trivia" and "take" are
+        sent, because a client may reject a whole answer that holds a kind it does not know.
+        404 {"status": "none"}            no bubbles for this film
+    GET /v1/health
+        200 {"ok": true, "films": <n>}
+
+"t" is seconds of film time for the file in the library, long-take heads-ups merged in and any per-film offset already
+applied, sorted. "version" changes whenever the bubbles change. Read-only, no auth, stdlib only. The film is found by the
+Jellyfin item id (the server tells us the file's folder, whose slug is the cue file name); title and year are fallbacks.
+draws=1 says "I draw this film's bubbles myself": the service touches <state>/drawn-<item id>, and the overlay player
+(popup.py) posts nothing for that item for 180 s after the last such request, so nothing shows twice.
+Runs as container `popup-cues` (same compose project as the player); see README.md.
+"""
+import hashlib, http.server, json, os, re, sys, time, urllib.parse, urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))    # python -I leaves the script's folder out
+import popup                                   # load_cues (long takes merged), norm, slug, log, JF_URL, JF_KEY
+
+PORT = int(os.environ.get("CUE_PORT", "8765"))
+_ids = {}                                      # jellyfin item id -> (folder slug, title, year)
+_table = [None, 0.0]
+
+
+def table():
+    if _table[0] is None or time.time() - _table[1] > 30:      # new or edited cue files show up without a restart
+        _table[0], _table[1] = popup.load_cues(), time.time()
+    return _table[0]
+
+
+def jf_item(item_id):
+    """-> (folder slug, title, year) for a Jellyfin item id, or None (not a valid id, no key, not found, server down)."""
+    if not re.fullmatch(r"[0-9a-fA-F-]{32,36}", item_id or "") or not (popup.JF_URL and popup.JF_KEY):
+        return None
+    if item_id not in _ids:
+        req = urllib.request.Request(popup.JF_URL + "/Items?ids=%s&fields=Path" % item_id,
+                                     headers={"Authorization": 'MediaBrowser Token="%s"' % popup.JF_KEY})
+        try:
+            items = json.load(urllib.request.urlopen(req, timeout=5)).get("Items") or []
+        except Exception as e:
+            popup.log("jellyfin item lookup failed:", e)
+            return None
+        if not items:
+            return None
+        it = items[0]
+        if len(_ids) > 5000:
+            _ids.clear()
+        _ids[item_id] = (popup.slug(os.path.basename(os.path.dirname(it.get("Path") or ""))),
+                         it.get("Name") or "", it.get("ProductionYear"))
+    return _ids[item_id]
+
+
+def picture(info):
+    """-> {"bar": px, "screenHeight": px} for a film whose letterbox bars the overlay player has measured on the screen
+    (popup.py, class Picture), else None. bar = height of the black bar at the top (and at the bottom)."""
+    if not (info and popup.STATE):
+        return None
+    try:
+        p = json.load(open(os.path.join(popup.STATE, "picture.json"))).get(info[0])
+    except (OSError, ValueError):
+        return None
+    if isinstance(p, dict) and isinstance(p.get("bar"), int) and isinstance(p.get("h"), int):
+        return {"bar": p["bar"], "screenHeight": p["h"]}
+    return None
+
+
+def find(q):
+    """-> the cue document for a query (dict of first values), or None."""
+    t = table()
+    doc, title, year = None, (q.get("title") or "")[:200], (q.get("year") or "")[:4]
+    info = jf_item(q.get("jellyfinId"))
+    if info:
+        doc = t.get("file:" + info[0]) or t.get(popup.norm(info[1]))
+        if not doc and info[2]:
+            doc = t.get("file:" + popup.slug("%s %s" % (info[1], info[2])))
+    if not doc and title:
+        doc = t.get(popup.norm(title)) or (t.get("file:" + popup.slug(title + " " + year)) if year.isdigit() else None)
+    return doc if doc and doc.get("cues") else None
+
+
+OLD_KINDS = ("trivia", "take")     # what every client knows; a newer kind ("play") goes only to a client that asks for it
+
+
+def payload(doc, kinds=OLD_KINDS):
+    off = doc.get("offset", 0)
+    cues = []
+    for c in doc["cues"]:
+        text = " ".join(str(c.get("text", "")).split())
+        if not text or c.get("kind", "trivia") not in kinds:
+            continue
+        cues.append({"t": round(c["t"] + (0 if c.get("fixed") else off), 2), "text": text,
+                     "kind": c.get("kind", "trivia"), "dur": max(8, min(20, 4 + len(text) // 12))})
+    cues.sort(key=lambda c: c["t"])
+    version = hashlib.sha1(json.dumps(cues, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
+    return {"title": doc["title"], "version": version, "cues": cues}
+
+
+def answer(path_and_query):
+    """-> (status, body dict) for a GET."""
+    u = urllib.parse.urlsplit(path_and_query[:2000])
+    q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+    if u.path == "/v1/health":
+        return 200, {"ok": True, "films": len({id(d) for d in table().values() if d.get("cues")})}
+    if u.path == "/v1/cues":
+        if not (q.get("jellyfinId") or q.get("title")):
+            return 400, {"error": "give jellyfinId or title"}
+        jid = (q.get("jellyfinId") or "").lower()
+        if q.get("draws") == "1" and popup.STATE and re.fullmatch(r"[0-9a-f]{32}", jid):
+            # the asking app draws this film's bubbles itself: tell the overlay player (popup.py) to stay quiet for it
+            mark = os.path.join(popup.STATE, "drawn-" + jid)
+            try:
+                with open(mark, "a"):
+                    os.utime(mark, None)
+            except OSError as e:
+                popup.log("could not write", mark, e)
+        doc = find(q)
+        if not doc:
+            return 404, {"status": "none"}
+        asked = [k.strip() for k in (q.get("kinds") or "").split(",") if k.strip()]
+        body = payload(doc, tuple(asked) if asked else OLD_KINDS)
+        pic = picture(jf_item(q.get("jellyfinId")))
+        if pic:
+            body["picture"] = pic
+        return 200, body
+    return 404, {"error": "unknown path"}
+
+
+LAST = {}
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    server_version, sys_version, protocol_version = "popup-cues", "", "HTTP/1.1"
+
+    def do_GET(self):
+        try:
+            status, body = answer(self.path)
+        except Exception as e:
+            popup.log("error:", repr(e))
+            status, body = 500, {"error": "internal"}
+        data = json.dumps(body, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+        seen = (self.client_address[0], self.path, status, body.get("version"))
+        if not self.path.startswith("/v1/health") and (seen != LAST.get("seen") or time.time() - LAST.get("at", 0) > 600):
+            LAST.update(seen=seen, at=time.time())      # an app re-asks every minute while a film plays; log changes only
+            popup.log("%s %s -> %d %s (client %s)" % (self.client_address[0], self.path[:160], status,
+                      "%d cues" % len(body["cues"]) if status == 200 and "cues" in body else "",
+                      (self.headers.get("X-Popup-Client") or "-")[:40]))
+
+    def log_message(self, *a):                 # we log ourselves
+        pass
+
+
+if __name__ == "__main__":
+    popup.log("cue service on port %d; films with bubbles: %d; jellyfin lookup %s"
+              % (PORT, answer("/v1/health")[1]["films"], "on" if popup.JF_URL and popup.JF_KEY else "off"))
+    http.server.ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

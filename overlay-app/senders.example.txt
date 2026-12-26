@@ -1,0 +1,3 @@
+# Addresses that may post bubbles to the overlay app, one per line (your server, maybe Home Assistant).
+# Copy to senders.txt, then run build.sh. Loopback is always allowed.
+192.168.1.10

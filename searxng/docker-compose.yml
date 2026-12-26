@@ -1,0 +1,22 @@
+# searxng: a private metasearch engine, the web-search tool of the research step (gather.py calls
+# http://searxng:8080/search?format=json). No published ports: only containers on the network `searxng_default`
+# reach it. It sends search queries from your address to public search engines.
+#   docker compose -p searxng up -d
+# In settings.yml (first start writes one into ./config): add `json` to search.formats and turn the limiter off.
+services:
+  searxng:
+    container_name: searxng
+    image: searxng/searxng@sha256:a49d5072fcdf5a5b3e907815e65103e44a155be986a8d92d617a5f6f38b39cf2
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ${SEARXNG_CONFIG:-./config}:/etc/searxng
+    mem_limit: 768m
+    cpus: 1
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+        compress: "true"
