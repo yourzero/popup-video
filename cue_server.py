@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 """Cue service: hands a film's bubbles to a player app that draws them itself, over plain HTTP on the LAN.
 
-    GET /v1/cues?jellyfinId=<item id>[&title=<name>&year=<yyyy>][&draws=1]
-        200 {"title": "...", "version": "<hash>", "cues": [{"t": 521.0, "text": "...", "kind": "trivia"|"take", "dur": 9}],
+    GET /v1/cues?jellyfinId=<item id>[&title=<name>&year=<yyyy>][&draws=1][&kinds=trivia,take,play,formation]
+        200 {"title": "...", "version": "<hash>", "cues": [{"t": 521.0, "text": "...", "kind": "trivia", "dur": 9}],
              "picture": {"bar": 140, "screenHeight": 1080}}     picture: only once measured (black bar top and bottom, px)
-        kinds=trivia,take,play (optional): which cue kinds the client can draw. Without it only "trivia" and "take" are
-        sent, because a client may reject a whole answer that holds a kind it does not know.
+        kinds (optional): which cue kinds the client can draw. Without it only "trivia" and "take" are sent, because a
+        client may reject a whole answer that holds a kind it does not know. The kinds:
+          trivia     a fact about the film or the teams
+          take       heads-up before a long take
+          play       heads-up before a big play of a recorded game; also carries "flash": <n> (blink a frame around the
+                     screen n times) and sometimes "tint": "#RRGGBB" (the colour to blink in; else the accent colour)
+          formation  how the offense lines up before a snap (experimental); short, and better dropped than shown late
         404 {"status": "none"}            no bubbles for this film
     GET /v1/health
         200 {"ok": true, "films": <n>}
@@ -13,8 +18,9 @@
 "t" is seconds of film time for the file in the library, long-take heads-ups merged in and any per-film offset already
 applied, sorted. "version" changes whenever the bubbles change. Read-only, no auth, stdlib only. The film is found by the
 Jellyfin item id (the server tells us the file's folder, whose slug is the cue file name); title and year are fallbacks.
-draws=1 says "I draw this film's bubbles myself": the service touches <state>/drawn-<item id>, and the overlay player
-(popup.py) posts nothing for that item for 180 s after the last such request, so nothing shows twice.
+draws=1 says "I draw this film's bubbles myself": the service notes the kinds asked for in <state>/drawn-<item id>, and
+for 180 s after the last such request the overlay player (popup.py) posts only the kinds the app did NOT ask for, so
+nothing shows twice and a kind the app does not know yet is still shown.
 Runs as container `popup-cues` (same compose project as the player); see README.md.
 """
 import hashlib, http.server, json, os, re, sys, time, urllib.parse, urllib.request
@@ -93,8 +99,14 @@ def payload(doc, kinds=OLD_KINDS):
         text = " ".join(str(c.get("text", "")).split())
         if not text or c.get("kind", "trivia") not in kinds:
             continue
-        cues.append({"t": round(c["t"] + (0 if c.get("fixed") else off), 2), "text": text,
-                     "kind": c.get("kind", "trivia"), "dur": max(8, min(20, 4 + len(text) // 12))})
+        kind = c.get("kind", "trivia")
+        cue = {"t": round(c["t"] + (0 if c.get("fixed") else off), 2), "text": text, "kind": kind,
+               "dur": c["secs"] if kind == "formation" and c.get("secs") else max(8, min(20, 4 + len(text) // 12))}
+        if kind == "play" and popup.PLAY_FLASH > 0:         # the heads-up blinks a frame around the screen this often...
+            cue["flash"] = popup.PLAY_FLASH
+            if re.fullmatch(r"#[0-9A-Fa-f]{6}", c.get("tint") or ""):
+                cue["tint"] = c["tint"]                     # ...in this colour (the team it is good for), else the accent
+        cues.append(cue)
     cues.sort(key=lambda c: c["t"])
     version = hashlib.sha1(json.dumps(cues, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
     return {"title": doc["title"], "version": version, "cues": cues}
@@ -112,10 +124,13 @@ def answer(path_and_query):
         jid = (q.get("jellyfinId") or "").lower()
         if q.get("draws") == "1" and popup.STATE and re.fullmatch(r"[0-9a-f]{32}", jid):
             # the asking app draws this film's bubbles itself: tell the overlay player (popup.py) to stay quiet for it
+            # and which kinds it draws: the overlay keeps drawing the others
             mark = os.path.join(popup.STATE, "drawn-" + jid)
+            kinds = [k.strip() for k in (q.get("kinds") or "").split(",") if k.strip() in popup.KINDS] or list(OLD_KINDS)
             try:
-                with open(mark, "a"):
-                    os.utime(mark, None)
+                with open(mark + ".tmp", "w") as f:
+                    f.write(",".join(kinds))
+                os.replace(mark + ".tmp", mark)
             except OSError as e:
                 popup.log("could not write", mark, e)
         doc = find(q)

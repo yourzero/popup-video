@@ -166,10 +166,22 @@ def age(path):
         return 1e9
 
 
+KINDS = ("trivia", "take", "play", "formation")   # every kind of bubble there is
+
+
 def drawn_elsewhere(info):
-    """True while the app that plays the film draws its bubbles itself (it asks the cue service with draws=1)."""
+    """-> the kinds of bubble the app that plays the film draws itself, or None when it draws none.
+    The app asks the cue service with draws=1 and the kinds it knows; the service notes them in <state>/drawn-<item id>.
+    We keep drawing the kinds the app did not ask for, so a new kind shows before the app has learned it."""
     jid = info.get("jellyfin_id") or ""
-    return bool(STATE and re.fullmatch(r"[0-9a-f]{32}", jid) and age(os.path.join(STATE, "drawn-" + jid)) < DRAWN_FOR)
+    mark = os.path.join(STATE, "drawn-" + jid) if STATE else ""
+    if not (mark and re.fullmatch(r"[0-9a-f]{32}", jid) and age(mark) < DRAWN_FOR):
+        return None
+    try:
+        named = {k for k in open(mark).read(200).split(",") if k in KINDS}
+    except OSError:
+        named = set()
+    return named or set(KINDS)                 # a mark without kinds (older service): the app draws everything
 
 
 def ask_for_film(pkg, title, info):
@@ -226,6 +238,7 @@ def load_cues():
             continue
         add_takes(d, os.path.join(CUES, "takes", os.path.basename(f)))
         add_plays(d, os.path.join(CUES, "plays", os.path.basename(f)))
+        add_formations(d, os.path.join(CUES, "formations", os.path.basename(f)))
         table["file:" + os.path.basename(f)[:-5]] = d          # cue file name = slug of the film's folder name
         for name in d.get("match", [d["title"]]):
             table[norm(name)] = d
@@ -275,6 +288,26 @@ def add_plays(d, path):
         tint = tints[who] if isinstance(who, int) and 0 <= who < len(tints) else ""   # the flash leans towards the colour of the team it is good for
         d["cues"] = [c for c in d["cues"] if c.get("fixed") or not (-25 < c["t"] + d.get("offset", 0) - at < 40)]   # no trivia over a big play
         d["cues"].append({"t": at, "at": p.get("at", ""), "fixed": True, "kind": "play", "text": PLAY_TEXT, "tint": tint})
+    d["cues"].sort(key=lambda c: c["t"])
+
+
+def add_formations(d, path):
+    """How the offense lines up before a snap (experimental): a short label while the teams are set, gone soon after
+    the snap. The file gives the moment and the words; it never says what the play turns out to be.
+    Kept in cues/formations/<game>.json."""
+    try:
+        rows = json.load(open(path))["formations"]
+    except FileNotFoundError:
+        return
+    except Exception as e:
+        log("bad formations file", path, e)
+        return
+    for r in rows:
+        try:
+            d["cues"].append({"t": float(r["t"]), "at": str(r.get("at", "")), "fixed": True, "kind": "formation",
+                              "text": str(r["text"])[:80], "secs": max(3.0, min(12.0, float(r.get("secs", 5))))})
+        except (KeyError, TypeError, ValueError):
+            pass
     d["cues"].sort(key=lambda c: c["t"])
 
 
@@ -450,11 +483,13 @@ def see_through(text):
     return sh is not None and sh >= OVER_SHARE
 
 
-def show(text, film, loud=False, flash=0, tint=""):
+def show(text, film, loud=False, flash=0, tint="", secs=None):
+    """-> how long the bubble stays up, in seconds."""
     if renderer() == "own":               # one bubble, as wide as WIDTH allows, never cut off
+        stay = secs or max(8, min(20, 4 + len(text) // 12))
         if not DRY:
             body = {"message": text, "corner": CORNER, "width": WIDTH, "textSize": TEXT_SIZE, "bg": BG,
-                    "duration": max(8, min(20, 4 + len(text) // 12))}
+                    "duration": stay}
             if see_through(text) and not loud:        # a heads-up is there to catch the eye: always the solid look
                 body.update(bg=BG_OVER, accent=ACCENT_OVER)
             if flash:                                 # overlay app 1.1.0 and later; older ones ignore the field
@@ -462,7 +497,7 @@ def show(text, film, loud=False, flash=0, tint=""):
                 if re.fullmatch(r"#[0-9A-Fa-f]{6}", tint or ""):
                     body["flashColor"] = tint
             post(body)
-        return
+        return stay
     cards = pages(text)
     for n, (title, body) in enumerate(cards):
         card = {"id": "popup-%d-%d" % (int(time.time()), n), "title": title, "source": film,
@@ -482,6 +517,7 @@ def main():
     cur, last_pos, active, shown_at = None, None, False, {}
     since, asked, quiet = 0.0, {}, None        # when the current title started; title -> when we asked for a cue file; (title) we log as drawn elsewhere
     left = None                                # (title, position) at the last pause or stop
+    busy_until = 0.0                           # until when the bubbles sent so far stay on the screen
     while True:
         time.sleep(POLL if active else IDLE_POLL)
         if time.time() - table_at > 30:           # pick up new or edited cue files without a restart
@@ -527,13 +563,13 @@ def main():
                 except OSError as e:
                     log("could not leave a request:", e)
             continue
-        if drawn_elsewhere(info):                  # the player app draws them itself: keep the position, post nothing
-            if quiet != cur:
-                quiet = cur
-                log("bubbles for %r are drawn by the app itself; posting none" % title)
-            last_pos = pos
-            continue
-        if quiet == cur:
+        theirs = drawn_elsewhere(info)             # kinds the player app draws itself; we post only the others
+        if theirs:
+            if quiet != (cur, theirs):
+                quiet = (cur, theirs)
+                rest = [k for k in KINDS if k not in theirs]
+                log("bubbles for %r are drawn by the app itself (%s); posting %s" % (title, ", ".join(sorted(theirs)), ", ".join(rest) if rest else "none"))
+        elif quiet and quiet[0] == cur:
             quiet = None
             log("the app stopped drawing bubbles for %r; posting again" % title)
         if abs(pos - last_pos) > SEEK_JUMP + POLL or pos < last_pos:
@@ -545,14 +581,20 @@ def main():
         off = doc.get("offset", 0)                 # seconds to add to every cue of this film (version differences)
         for c in doc["cues"]:
             t = c["t"] + (0 if c.get("fixed") else off)   # "fixed" = measured from the file itself, never shifted
+            if theirs and c.get("kind", "trivia") in theirs:
+                continue
             if last_pos + LEAD < t <= pos + LEAD:
                 if time.time() - shown_at.get((doc["title"], c["t"]), 0) < 60:
                     continue                       # the position stepped back a little (a report, not a rewind); not twice
                 shown_at[(doc["title"], c["t"])] = time.time()
-                log("[%s] %s%s" % (c["at"], c["text"], "  {see-through: mostly over the picture}" if see_through(c["text"]) and c.get("kind") not in ("play", "take") else ""))
+                kind = c.get("kind")
+                if kind == "formation" and time.time() < busy_until:
+                    continue                       # a bubble is up: a formation label shown after it would come after the snap
+                log("[%s] %s%s" % (c["at"], c["text"], "  {see-through: mostly over the picture}" if see_through(c["text"]) and kind not in ("play", "take", "formation") else ""))
                 try:
-                    show(c["text"], doc["title"], loud=c.get("kind") in ("play", "take"),
-                         flash=PLAY_FLASH if c.get("kind") == "play" else 0, tint=c.get("tint", ""))
+                    stay = show(c["text"], doc["title"], loud=kind in ("play", "take", "formation"),
+                                flash=PLAY_FLASH if kind == "play" else 0, tint=c.get("tint", ""), secs=c.get("secs"))
+                    busy_until = max(busy_until, time.time()) + (stay or 8)
                 except Exception as e:
                     log("show failed:", e)
         last_pos = pos

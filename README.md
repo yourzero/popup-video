@@ -60,7 +60,13 @@ For a game you recorded and watch later, the same bubbles do two jobs.
 - **Team tint.** The frame's yellow leans slightly towards the colour of the team the play is good for. Whether a
   person can be trained to feel that before reading anything is an open experiment (`PLAY_TINT`, 0 = plain yellow).
 
-Both come from the broadcast's caption track: the model reads what the commentators said. With the automatic
+- **Formation labels** (experimental). While the teams are lined up, a short label says how the offense is set:
+  "Shotgun, one back, three receivers near side". It is gone soon after the snap and never says what the play
+  turns out to be. The player shows them from `cues/formations/<game>.json`; the tool that writes that file is not
+  in the repo yet. Finding the moment before each snap works with a local vision model; reading the formation
+  still needs a stronger one.
+
+Trivia and heads-ups come from the broadcast's caption track: the model reads what the commentators said. With the automatic
 runner on, a game recorded by [Sportarr](https://github.com/Sportarr/Sportarr) gets its bubbles the first time you
 play it.
 
@@ -169,7 +175,7 @@ Everything is in `.env` (see `.env.example`). The ones you may want to play with
 | Setting | Default | What it does |
 |---|---|---|
 | `OVER_SHARE` | `0.60` | Share of a bubble over the picture from which it is drawn see-through |
-| `PLAY_FLASH` | `2` | How often the frame blinks for a big play (0 = off) |
+| `PLAY_FLASH` | `2` | How often the frame blinks for a big play (0 = off, 6 = the most the app draws) |
 | `PLAY_TINT` | `0.1` | How far the frame's yellow moves towards the team colour (0 = plain yellow) |
 | `AUTO_PER_DAY` | `8` | Most films the automatic runner makes bubbles for in a day |
 | `JELLYFIN_DEVICES` | `shield` | Only Jellyfin sessions on a device with this in its name count as "the TV" |
@@ -180,8 +186,9 @@ or late: add `"offset": -3` (seconds) at the top of its cue file. Cue files are 
 ## For player apps
 
 A player that would rather draw the bubbles itself can ask the cue service
-(`GET :8765/v1/cues?jellyfinId=<item id>&draws=1`); the overlay then stays quiet for that film. The contract is in
-the docstring of `cue_server.py`.
+(`GET :8765/v1/cues?jellyfinId=<item id>&draws=1&kinds=trivia,take,play,formation`). The overlay then leaves the
+kinds the app asked for to the app and keeps drawing only the others, so nothing shows twice and a kind the app has
+not learned yet still appears. The contract is in the docstring of `cue_server.py`.
 
 ## Rough edges
 
