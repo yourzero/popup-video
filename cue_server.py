@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Cue service: hands a film's bubbles to a player app that draws them itself, over plain HTTP on the LAN.
 
-    GET /v1/cues?jellyfinId=<item id>[&title=<name>&year=<yyyy>][&draws=1][&kinds=trivia,take,play,formation]
+    GET /v1/cues?jellyfinId=<item id>[&title=<name>&year=<yyyy>][&draws=1][&kinds=trivia,take,play,formation,lineup]
         200 {"title": "...", "version": "<hash>", "cues": [{"t": 521.0, "text": "...", "kind": "trivia", "dur": 9}],
              "picture": {"bar": 140, "screenHeight": 1080}}     picture: only once measured (black bar top and bottom, px)
         kinds (optional): which cue kinds the client can draw. Without it only "trivia" and "take" are sent, because a
@@ -12,6 +12,11 @@
                      screen n times), "flashMs" (how long one blink takes), "flashWidth" (frame thickness, dp) and
                      sometimes "tint": "#RRGGBB" (the colour to blink in; else the accent colour)
           formation  how the offense lines up before a snap (experimental); short, and better dropped than shown late
+          lineup     the same as two short labels (experimental): "offense" and "defense" (text, may hold one line
+                     break), "left" ("offense" or "defense": which of the two is on the left of the screen), "dur"
+                     and "fadeMs" (stand that long, then fade out that slowly; meant to sit near the middle of the
+                     screen, each on its team's side of the ball) and sometimes "note" (a line that explains a term,
+                     for a normal bubble). "text" holds both labels on one line for a client that shows one bubble.
         404 {"status": "none"}            no bubbles for this film
     GET /v1/health
         200 {"ok": true, "films": <n>}
@@ -103,6 +108,10 @@ def payload(doc, kinds=OLD_KINDS):
         kind = c.get("kind", "trivia")
         cue = {"t": round(c["t"] + (0 if c.get("fixed") else off), 2), "text": text, "kind": kind,
                "dur": c["secs"] if kind == "formation" and c.get("secs") else max(8, min(20, 4 + len(text) // 12))}
+        if kind == "lineup":
+            cue.update(offense=c["offense"], defense=c["defense"], left=c["left"], dur=c["secs"], fadeMs=c["fade_ms"])
+            if c["note"]:
+                cue["note"] = c["note"]
         if kind == "play" and popup.PLAY_FLASH > 0:         # the heads-up blinks a frame around the screen this often...
             cue.update(flash=popup.PLAY_FLASH, flashMs=popup.PLAY_FLASH_MS, flashWidth=popup.PLAY_FLASH_DP)
             if re.fullmatch(r"#[0-9A-Fa-f]{6}", c.get("tint") or ""):

@@ -60,11 +60,15 @@ For a game you recorded and watch later, the same bubbles do two jobs.
 - **Team tint.** The frame's yellow leans slightly towards the colour of the team the play is good for. Whether a
   person can be trained to feel that before reading anything is an open experiment (`PLAY_TINT`, 0 = plain yellow).
 
-- **Formation labels** (experimental). While the teams are lined up, a short label says how the offense is set:
-  "Shotgun, one back, three receivers near side". It is gone soon after the snap and never says what the play
-  turns out to be. The player shows them from `cues/formations/<game>.json`; the tool that writes that file is not
-  in the repo yet. Finding the moment before each snap works with a local vision model; reading the formation
-  still needs a stronger one.
+- **Formation labels** (experimental). While the teams are lined up, two short labels pop up near the middle of
+  the screen, each on its team's side of the ball, and fade out by the snap. The offense's says the personnel and
+  the set: "11 personnel · 3 WR / Shotgun · trips near side" (11 = one back, one tight end). The defense's says the
+  base scheme, the package and the count: "3-4 · nickel / 6 in box · 1 deep". Now and then a normal bubble explains
+  a term the first time it comes up, or says what this offense has done so far from the same look. Nothing ever
+  says what the play turns out to be. Where public data exists it replaces the picture: the official play-by-play
+  for shotgun and no-huddle, depth charts for the base defense, rosters for who is a tight end. The player shows
+  the labels from `cues/formations/<game>.json`; the tool that writes that file is not in the repo yet. Finding the
+  moment before each snap works with a local vision model; reading the formation still needs a stronger one.
 
 Trivia and heads-ups come from the broadcast's caption track: the model reads what the commentators said. With the automatic
 runner on, a game recorded by [Sportarr](https://github.com/Sportarr/Sportarr) gets its bubbles the first time you
@@ -178,6 +182,8 @@ Everything is in `.env` (see `.env.example`). The ones you may want to play with
 | `PLAY_FLASH` | `2` | How often the frame blinks for a big play (0 = off, up to 20) |
 | `PLAY_FLASH_MS` | `800` | How long one blink takes, in ms (350 at the fastest) |
 | `PLAY_FLASH_DP` | `9` | How thick the blinking frame is |
+| `LINEUP_Y` | `0.36` | Formation labels: how far down the screen they sit (0 = top, 1 = bottom) |
+| `LINEUP_DX` | `0.19` | Formation labels: how far left and right of the middle |
 | `PLAY_TINT` | `0.1` | How far the frame's yellow moves towards the team colour (0 = plain yellow) |
 | `AUTO_PER_DAY` | `8` | Most films the automatic runner makes bubbles for in a day |
 | `JELLYFIN_DEVICES` | `shield` | Only Jellyfin sessions on a device with this in its name count as "the TV" |
@@ -188,7 +194,7 @@ or late: add `"offset": -3` (seconds) at the top of its cue file. Cue files are 
 ## For player apps
 
 A player that would rather draw the bubbles itself can ask the cue service
-(`GET :8765/v1/cues?jellyfinId=<item id>&draws=1&kinds=trivia,take,play,formation`). The overlay then leaves the
+(`GET :8765/v1/cues?jellyfinId=<item id>&draws=1&kinds=trivia,take,play,formation,lineup`). The overlay then leaves the
 kinds the app asked for to the app and keeps drawing only the others, so nothing shows twice and a kind the app has
 not learned yet still appears. The contract is in the docstring of `cue_server.py`.
 

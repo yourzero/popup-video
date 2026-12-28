@@ -166,7 +166,7 @@ def age(path):
         return 1e9
 
 
-KINDS = ("trivia", "take", "play", "formation")   # every kind of bubble there is
+KINDS = ("trivia", "take", "play", "formation", "lineup")   # every kind of bubble there is
 
 
 def drawn_elsewhere(info):
@@ -293,9 +293,23 @@ def add_plays(d, path):
     d["cues"].sort(key=lambda c: c["t"])
 
 
+LINEUP_Y = float(os.environ.get("LINEUP_Y", "0.36"))         # line-up labels: how far down the screen (0 top, 1 bottom)
+LINEUP_DX = float(os.environ.get("LINEUP_DX", "0.19"))       # ...and how far left and right of the middle
+LINEUP_SECS = float(os.environ.get("LINEUP_SECS", "2.5"))    # ...how long they stand before they start to fade
+LINEUP_FADE_MS = int(os.environ.get("LINEUP_FADE_MS", "1800"))   # ...and how slowly they fade out
+LINEUP_WIDTH = float(os.environ.get("LINEUP_WIDTH", "0.30"))
+LINEUP_BG = os.environ.get("LINEUP_BG", "#B3141A26")
+
+
 def add_formations(d, path):
-    """How the offense lines up before a snap (experimental): a short label while the teams are set, gone soon after
-    the snap. The file gives the moment and the words; it never says what the play turns out to be.
+    """How both teams line up before a snap (experimental). The file gives the moment and the words; it never says
+    what the play turns out to be. Two shapes of row:
+      {"t", "text", "secs"}                          kind "formation": one bubble in the usual corner
+      {"t", "offense", "defense", "left", "note"}    kind "lineup": two short labels near the middle of the screen,
+                                                     each on its team's side of the ball ("left": which of the two
+                                                     is on the left), gone after a few seconds, or with "secs" and
+                                                     "fadeMs" timed to be gone at the snap; "note" (optional) is a
+                                                     line that explains a term, shown as a normal bubble
     Kept in cues/formations/<game>.json."""
     try:
         rows = json.load(open(path))["formations"]
@@ -306,8 +320,16 @@ def add_formations(d, path):
         return
     for r in rows:
         try:
-            d["cues"].append({"t": float(r["t"]), "at": str(r.get("at", "")), "fixed": True, "kind": "formation",
-                              "text": str(r["text"])[:80], "secs": max(3.0, min(12.0, float(r.get("secs", 5))))})
+            if "offense" in r or "defense" in r:
+                o, f = str(r.get("offense", ""))[:120], str(r.get("defense", ""))[:120]
+                d["cues"].append({"t": float(r["t"]), "at": str(r.get("at", "")), "fixed": True, "kind": "lineup",
+                                  "text": " | ".join(x.replace("\n", ", ") for x in (o, f) if x), "offense": o, "defense": f,
+                                  "left": "defense" if r.get("left") == "defense" else "offense", "note": str(r.get("note", ""))[:200],
+                                  "secs": max(1.0, min(14.0, float(r.get("secs", LINEUP_SECS)))),      # up until about the snap, when the file knows it
+                                  "fade_ms": max(100, min(5000, int(r.get("fadeMs", LINEUP_FADE_MS))))})
+            else:
+                d["cues"].append({"t": float(r["t"]), "at": str(r.get("at", "")), "fixed": True, "kind": "formation",
+                                  "text": str(r["text"])[:300], "secs": max(3.0, min(12.0, float(r.get("secs", 5))))})
         except (KeyError, TypeError, ValueError):
             pass
     d["cues"].sort(key=lambda c: c["t"])
@@ -511,6 +533,18 @@ def show(text, film, loud=False, flash=0, tint="", secs=None):
             post(card)                        # TvOverlay queues them and shows one after the other
 
 
+def show_lineup(c, film, note_ok=True):
+    """Two short labels near the middle of the screen, the offense's and the defense's, each on its own side of the
+    ball; they fade out by themselves. -> seconds a note bubble stays up (0 without one)."""
+    if renderer() != "own":                   # TvOverlay cannot place a bubble: one normal bubble instead
+        return show(c["text"], film, loud=True, secs=6)
+    for who in ("offense", "defense"):
+        if c[who] and not DRY:
+            post({"message": c[who], "x": 0.5 + (-LINEUP_DX if c["left"] == who else LINEUP_DX), "y": LINEUP_Y,
+                  "width": LINEUP_WIDTH, "textSize": TEXT_SIZE, "bg": LINEUP_BG, "duration": c["secs"], "fadeMs": c["fade_ms"]})
+    return show(c["note"], film) if c["note"] and note_ok else 0
+
+
 def main():
     ensure_forward()
     table, table_at = load_cues(), time.time()
@@ -592,7 +626,17 @@ def main():
                 kind = c.get("kind")
                 if kind == "formation" and time.time() < busy_until:
                     continue                       # a bubble is up: a formation label shown after it would come after the snap
-                log("[%s] %s%s" % (c["at"], c["text"], "  {see-through: mostly over the picture}" if see_through(c["text"]) and kind not in ("play", "take", "formation") else ""))
+                if kind == "lineup":               # floating labels: up at once whatever else is showing
+                    free = time.time() >= busy_until
+                    log("[%s] %s%s" % (c["at"], c["text"], "  + " + c["note"] if c["note"] and free else ""))
+                    try:
+                        stay = show_lineup(c, doc["title"], note_ok=free)
+                        if stay:
+                            busy_until = max(busy_until, time.time()) + stay
+                    except Exception as e:
+                        log("show failed:", e)
+                    continue
+                log("[%s] %s%s" % (c["at"], c["text"].replace("\n", " / "), "  {see-through: mostly over the picture}" if see_through(c["text"]) and kind not in ("play", "take", "formation") else ""))
                 try:
                     stay = show(c["text"], doc["title"], loud=kind in ("play", "take", "formation"),
                                 flash=PLAY_FLASH if kind == "play" else 0, tint=c.get("tint", ""), secs=c.get("secs"))

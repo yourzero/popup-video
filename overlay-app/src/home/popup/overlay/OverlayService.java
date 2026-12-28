@@ -37,6 +37,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -50,7 +51,10 @@ import java.util.concurrent.Executors;
  *                 "flash": 2 (0-20) blinks a frame around the whole screen that many times as the bubble appears,
  *                 "flashColor" (default: the accent colour): to catch the eye of someone looking away;
  *                 "flashMs": 800 (350-2000) how long one blink takes, "flashWidth": 9 (2-40) the frame's thickness in dp
- *   POST /clear   remove the bubble on screen and everything queued
+ *                 "x": 0.3, "y": 0.4 (0-1, where the bubble's centre goes) makes it a floating label: shown at once
+ *                 beside whatever else is up (at most 4), never queued, and "fadeMs": 1800 (100-5000) is how slowly
+ *                 it fades out after "duration": for a short label near the action that must not stay in the way
+ *   POST /clear   remove the bubbles on screen and everything queued
  *
  * The window exists only while a bubble is visible, so nothing sits on top of the video in between.
  */
@@ -65,11 +69,13 @@ public class OverlayService extends Service {
         String title, message, source, corner;
         long ms;
         float width, size;
-        int bg, fg, accent, flash, flashColor, flashMs, flashWidth;
+        int bg, fg, accent, flash, flashColor, flashMs, flashWidth, fadeMs;
+        float x = -1, y = -1;          // 0-1: a floating label centred there; -1: a normal bubble in its corner
     }
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ArrayDeque<Bubble> queue = new ArrayDeque<>();
+    private final ArrayList<View> floats = new ArrayList<>();
     private final ExecutorService pool = Executors.newFixedThreadPool(4);
     private WindowManager wm;
     private View current, flashView;
@@ -101,6 +107,7 @@ public class OverlayService extends Service {
         pool.shutdownNow();
         ui.removeCallbacksAndMessages(null);
         if (current != null) try { wm.removeViewImmediate(current); } catch (Exception e) { }
+        removeFloats();
         removeFlash();
         super.onDestroy();
     }
@@ -109,7 +116,36 @@ public class OverlayService extends Service {
 
     private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
+    /** A floating label: up at once at its own spot, beside the queue's bubble, and fades out slowly on its own. */
+    private void showFloat(Bubble b) {
+        try {
+            while (floats.size() >= 4) removeFloat(floats.get(0));
+            final FrameLayout root = build(b);
+            wm.addView(root, params(b, root));
+            floats.add(root);
+            final View box = root.getChildAt(0);
+            box.setAlpha(0f);
+            box.animate().alpha(1f).setDuration(180).start();
+            shown++;
+            lastError = "";
+            ui.postDelayed(() -> { if (floats.contains(root)) box.animate().alpha(0f).setDuration(b.fadeMs).start(); }, b.ms);
+            ui.postDelayed(() -> removeFloat(root), b.ms + b.fadeMs + 40);
+        } catch (Exception e) {
+            lastError = "show: " + e;
+            Log.e(TAG, "cannot show label", e);
+        }
+    }
+
+    private void removeFloat(View v) {
+        if (floats.remove(v)) try { wm.removeViewImmediate(v); } catch (Exception e) { }
+    }
+
+    private void removeFloats() {
+        for (View v : new ArrayList<>(floats)) removeFloat(v);
+    }
+
     private void enqueue(Bubble b) {
+        if (b.x >= 0 && b.y >= 0) { showFloat(b); return; }
         queue.add(b);
         queued = queue.size();
         if (current == null) next();
@@ -123,7 +159,7 @@ public class OverlayService extends Service {
         if (b == null) return;
         try {
             FrameLayout root = build(b);
-            wm.addView(root, params(b, root.getPaddingLeft()));
+            wm.addView(root, params(b, root));
             current = root;
             View box = root.getChildAt(0);
             box.setAlpha(0f);
@@ -149,6 +185,7 @@ public class OverlayService extends Service {
             queue.clear();
             queued = 0;
             removeFlash();
+            removeFloats();
         }
         final View v = current;
         if (v == null || fading) return;
@@ -252,7 +289,8 @@ public class OverlayService extends Service {
         return p;
     }
 
-    private WindowManager.LayoutParams params(Bubble b, int pad) {
+    private WindowManager.LayoutParams params(Bubble b, View root) {
+        int pad = root.getPaddingLeft();
         DisplayMetrics dm = new DisplayMetrics();
         wm.getDefaultDisplay().getRealMetrics(dm);
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(
@@ -262,6 +300,14 @@ public class OverlayService extends Service {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         p.setTitle("popup-overlay");
+        if (b.x >= 0 && b.y >= 0) {                     // a floating label: its centre at (x, y), kept on the screen
+            root.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            int w = root.getMeasuredWidth(), h = root.getMeasuredHeight();
+            p.gravity = Gravity.TOP | Gravity.LEFT;
+            p.x = Math.max(0, Math.min(dm.widthPixels - w, Math.round(dm.widthPixels * b.x - w / 2f)));
+            p.y = Math.max(0, Math.min(dm.heightPixels - h, Math.round(dm.heightPixels * b.y - h / 2f)));
+            return p;
+        }
         String c = b.corner;
         int g = c.startsWith("bottom") ? Gravity.BOTTOM : c.equals("center") ? Gravity.CENTER_VERTICAL : Gravity.TOP;
         g |= c.endsWith("_end") ? Gravity.RIGHT : (c.endsWith("_center") || c.equals("center")) ? Gravity.CENTER_HORIZONTAL : Gravity.LEFT;
@@ -297,6 +343,11 @@ public class OverlayService extends Service {
         b.flash = (int) clamp(o.optDouble("flash", 0), 0, 20);
         b.flashMs = (int) clamp(o.optDouble("flashMs", 800), 350, 2000);     // never faster than about 3 blinks a second
         b.flashWidth = (int) clamp(o.optDouble("flashWidth", 9), 2, 40);
+        if (o.has("x") && o.has("y")) {
+            b.x = clamp(o.optDouble("x", 0.5), 0, 1);
+            b.y = clamp(o.optDouble("y", 0.5), 0, 1);
+        }
+        b.fadeMs = (int) clamp(o.optDouble("fadeMs", 1800), 100, 5000);
         b.flashColor = color(o.optString("flashColor", ""), b.accent | 0xFF000000);
         return b;
     }
