@@ -19,6 +19,7 @@ POLL = 1.5            # seconds between position checks while a film with a cue 
 IDLE_POLL = 10        # ... and while nothing (or nothing we have cues for) is playing
 LEAD = 0.5            # fire this many seconds early (adb + overlay latency)
 SEEK_JUMP = 8.0       # a position jump bigger than this is a seek: skip, do not replay the backlog
+REWIND = 4.0          # a step back bigger than this is the viewer rewinding: bubbles that lie ahead again are shown again
 CORNER = "top_start"  # bottom_start | bottom_end | top_start | top_end
 DURATION = 11         # seconds on screen (TvOverlay cards)
 WIDTH = 0.45          # own overlay app: the widest a bubble may get, as a fraction of the screen width
@@ -480,6 +481,7 @@ def main():
         "| jellyfin source on" if JF_URL and JF_KEY else "| jellyfin source off")
     cur, last_pos, active, shown_at = None, None, False, {}
     since, asked, quiet = 0.0, {}, None        # when the current title started; title -> when we asked for a cue file; (title) we log as drawn elsewhere
+    left = None                                # (title, position) at the last pause or stop
     while True:
         time.sleep(POLL if active else IDLE_POLL)
         if time.time() - table_at > 30:           # pick up new or edited cue files without a restart
@@ -494,6 +496,7 @@ def main():
         if not np:
             if cur:
                 log("paused/stopped:", cur)
+                left = (cur, last_pos)
             cur, last_pos, active = None, None, False
             continue
         pkg, title, pos, folder, info = np
@@ -501,6 +504,8 @@ def main():
         active = bool(doc)
         if (pkg, title) != cur:
             cur, last_pos, since = (pkg, title), pos, time.time()
+            if doc and left and left[0] == cur and left[1] is not None and left[1] - pos > REWIND:   # rewound while paused
+                shown_at = {k: v for k, v in shown_at.items() if k[0] != doc["title"]}
             log("playing: %r in %s at %.0fs -> %s" % (title, pkg, pos, "%d cues" % len(doc["cues"]) if doc else "no cue file"))
             continue
         if PIC.key != cur and (doc or pkg.startswith("jellyfin:")):   # a film: find out where its picture sits on the screen
@@ -533,6 +538,8 @@ def main():
             log("the app stopped drawing bubbles for %r; posting again" % title)
         if abs(pos - last_pos) > SEEK_JUMP + POLL or pos < last_pos:
             log("seek %.0fs -> %.0fs" % (last_pos, pos))
+            if last_pos - pos > REWIND and time.time() - since > 6:   # the viewer rewound; not the first report after a start settling
+                shown_at = {k: v for k, v in shown_at.items() if k[0] != doc["title"]}
             last_pos = pos
             continue
         off = doc.get("offset", 0)                 # seconds to add to every cue of this film (version differences)
@@ -540,7 +547,7 @@ def main():
             t = c["t"] + (0 if c.get("fixed") else off)   # "fixed" = measured from the file itself, never shifted
             if last_pos + LEAD < t <= pos + LEAD:
                 if time.time() - shown_at.get((doc["title"], c["t"]), 0) < 60:
-                    continue                       # the position stepped back a little; not twice
+                    continue                       # the position stepped back a little (a report, not a rewind); not twice
                 shown_at[(doc["title"], c["t"])] = time.time()
                 log("[%s] %s%s" % (c["at"], c["text"], "  {see-through: mostly over the picture}" if see_through(c["text"]) and c.get("kind") not in ("play", "take") else ""))
                 try:
