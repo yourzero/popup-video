@@ -16,7 +16,10 @@
                      break), "left" ("offense" or "defense": which of the two is on the left of the screen), "dur"
                      and "fadeMs" (stand that long, then fade out that slowly; meant to sit near the middle of the
                      screen, each on its team's side of the ball) and sometimes "note" (a line that explains a term,
-                     for a normal bubble). "text" holds both labels on one line for a client that shows one bubble.
+                     for a normal bubble). "xLeft", "xRight", "y" (0-1 of the screen: where the centres of the left
+                     and the right label go) and "width" (the widest a label may get, 0-1 of the screen width) say
+                     where the overlay would draw them, so a client can follow the same settings.
+                     "text" holds both labels on one line for a client that shows one bubble.
         404 {"status": "none"}            no bubbles for this film
     GET /v1/health
         200 {"ok": true, "films": <n>}
@@ -109,7 +112,9 @@ def payload(doc, kinds=OLD_KINDS):
         cue = {"t": round(c["t"] + (0 if c.get("fixed") else off), 2), "text": text, "kind": kind,
                "dur": c["secs"] if kind == "formation" and c.get("secs") else max(8, min(20, 4 + len(text) // 12))}
         if kind == "lineup":
-            cue.update(offense=c["offense"], defense=c["defense"], left=c["left"], dur=c["secs"], fadeMs=c["fade_ms"])
+            cue.update(offense=c["offense"], defense=c["defense"], left=c["left"], dur=c["secs"], fadeMs=c["fade_ms"],
+                       xLeft=round(0.5 - popup.LINEUP_DX, 3), xRight=round(0.5 + popup.LINEUP_DX, 3), y=popup.LINEUP_Y,
+                       width=popup.LINEUP_WIDTH)
             if c["note"]:
                 cue["note"] = c["note"]
         if kind == "play" and popup.PLAY_FLASH > 0:         # the heads-up blinks a frame around the screen this often...
