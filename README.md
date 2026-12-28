@@ -10,7 +10,8 @@ by design.
 
 <p align="center"><img src="docs/interstellar.jpg" width="820" alt="A scene from Interstellar with a trivia bubble about how its waves were made"></p>
 <p align="center"><sub>Interstellar (2014), with a bubble the pipeline wrote for this scene. Rendered from the film file with the
-bubble drawn to the overlay app's measurements. The other pictures on this page are drawings; shots from a real TV are on the way.</sub></p>
+bubble laid over it. This speech-bubble look and the tagged one further down are two styles being added as options;
+the app today draws the plain dark box in the drawings below. Shots from a real TV are on the way.</sub></p>
 
 It started as "wouldn't it be fun if films had those old music-video fact bubbles" and got out of hand over a few
 evenings of watching films. It is one person's living-room setup, made public as it is. Expect to tinker.
@@ -27,6 +28,8 @@ evenings of watching films. It is one person's living-room setup, made public as
   overlay, not part of a player.
 - **Automatic.** Start a film that has no bubbles yet and they get made while you watch; the first ones arrive
   after about five minutes.
+
+<p align="center"><img src="docs/interstellar-2.jpg" width="820" alt="The wormhole scene from Interstellar with a dark trivia bubble that carries a small TRIVIA tag"></p>
 
 <p align="center">
 <img src="docs/bubble.png" width="49%" alt="A solid trivia bubble over the black bar of a letterboxed film">
