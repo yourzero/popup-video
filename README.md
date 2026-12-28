@@ -175,7 +175,9 @@ Everything is in `.env` (see `.env.example`). The ones you may want to play with
 | Setting | Default | What it does |
 |---|---|---|
 | `OVER_SHARE` | `0.60` | Share of a bubble over the picture from which it is drawn see-through |
-| `PLAY_FLASH` | `2` | How often the frame blinks for a big play (0 = off, 6 = the most the app draws) |
+| `PLAY_FLASH` | `2` | How often the frame blinks for a big play (0 = off, up to 20) |
+| `PLAY_FLASH_MS` | `800` | How long one blink takes, in ms (350 at the fastest) |
+| `PLAY_FLASH_DP` | `9` | How thick the blinking frame is |
 | `PLAY_TINT` | `0.1` | How far the frame's yellow moves towards the team colour (0 = plain yellow) |
 | `AUTO_PER_DAY` | `8` | Most films the automatic runner makes bubbles for in a day |
 | `JELLYFIN_DEVICES` | `shield` | Only Jellyfin sessions on a device with this in its name count as "the TV" |

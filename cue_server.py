@@ -9,7 +9,8 @@
           trivia     a fact about the film or the teams
           take       heads-up before a long take
           play       heads-up before a big play of a recorded game; also carries "flash": <n> (blink a frame around the
-                     screen n times) and sometimes "tint": "#RRGGBB" (the colour to blink in; else the accent colour)
+                     screen n times), "flashMs" (how long one blink takes), "flashWidth" (frame thickness, dp) and
+                     sometimes "tint": "#RRGGBB" (the colour to blink in; else the accent colour)
           formation  how the offense lines up before a snap (experimental); short, and better dropped than shown late
         404 {"status": "none"}            no bubbles for this film
     GET /v1/health
@@ -103,7 +104,7 @@ def payload(doc, kinds=OLD_KINDS):
         cue = {"t": round(c["t"] + (0 if c.get("fixed") else off), 2), "text": text, "kind": kind,
                "dur": c["secs"] if kind == "formation" and c.get("secs") else max(8, min(20, 4 + len(text) // 12))}
         if kind == "play" and popup.PLAY_FLASH > 0:         # the heads-up blinks a frame around the screen this often...
-            cue["flash"] = popup.PLAY_FLASH
+            cue.update(flash=popup.PLAY_FLASH, flashMs=popup.PLAY_FLASH_MS, flashWidth=popup.PLAY_FLASH_DP)
             if re.fullmatch(r"#[0-9A-Fa-f]{6}", c.get("tint") or ""):
                 cue["tint"] = c["tint"]                     # ...in this colour (the team it is good for), else the accent
         cues.append(cue)

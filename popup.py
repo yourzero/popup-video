@@ -269,6 +269,8 @@ def add_takes(d, path):
 
 PLAY_TEXT = "Heads-up: big play coming."
 PLAY_FLASH = int(os.environ.get("PLAY_FLASH", "2"))   # a big-play heads-up blinks a yellow frame around the screen this often; 0 = off
+PLAY_FLASH_MS = max(350, int(os.environ.get("PLAY_FLASH_MS", "800")))   # how long one blink takes; never faster than about 3 a second
+PLAY_FLASH_DP = int(os.environ.get("PLAY_FLASH_DP", "9"))               # how thick the frame is
 
 
 def add_plays(d, path):
@@ -493,7 +495,7 @@ def show(text, film, loud=False, flash=0, tint="", secs=None):
             if see_through(text) and not loud:        # a heads-up is there to catch the eye: always the solid look
                 body.update(bg=BG_OVER, accent=ACCENT_OVER)
             if flash:                                 # overlay app 1.1.0 and later; older ones ignore the field
-                body["flash"] = flash
+                body.update(flash=flash, flashMs=PLAY_FLASH_MS, flashWidth=PLAY_FLASH_DP)   # the last two: overlay app 1.2.0 and later
                 if re.fullmatch(r"#[0-9A-Fa-f]{6}", tint or ""):
                     body["flashColor"] = tint
             post(body)

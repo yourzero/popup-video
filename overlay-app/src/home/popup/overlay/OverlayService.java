@@ -47,8 +47,9 @@ import java.util.concurrent.Executors;
  *   POST /notify  {"message": "...", "title": "...", "source": "...", "duration": seconds, "corner": "top_start",
  *                  "width": 0.45, "textSize": 17, "bg": "#E6141A26", "fg": "#FFFFFF", "accent": "#FFD54F"}
  *                 only title or message is required; bubbles are shown one after the other
- *                 "flash": 2 (0-6) blinks a frame around the whole screen that many times as the bubble appears,
- *                 "flashColor" (default: the accent colour): to catch the eye of someone looking away
+ *                 "flash": 2 (0-20) blinks a frame around the whole screen that many times as the bubble appears,
+ *                 "flashColor" (default: the accent colour): to catch the eye of someone looking away;
+ *                 "flashMs": 800 (350-2000) how long one blink takes, "flashWidth": 9 (2-40) the frame's thickness in dp
  *   POST /clear   remove the bubble on screen and everything queued
  *
  * The window exists only while a bubble is visible, so nothing sits on top of the video in between.
@@ -64,7 +65,7 @@ public class OverlayService extends Service {
         String title, message, source, corner;
         long ms;
         float width, size;
-        int bg, fg, accent, flash, flashColor;
+        int bg, fg, accent, flash, flashColor, flashMs, flashWidth;
     }
 
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -132,7 +133,7 @@ public class OverlayService extends Service {
             shown++;
             lastError = "";
             ui.postDelayed(hide, b.ms);
-            flash(b.flash, b.flashColor);
+            flash(b.flash, b.flashColor, b.flashMs, b.flashWidth);
         } catch (Exception e) {            // usually: draw-over-apps permission missing
             lastError = "show: " + e;
             Log.e(TAG, "cannot show bubble", e);
@@ -164,13 +165,13 @@ public class OverlayService extends Service {
     private void startNext() { if (current == null) next(); }
 
     /** A frame around the whole screen that blinks `times` times; its window is removed afterwards. */
-    private void flash(int times, int color) {
+    private void flash(int times, int color, int ms, int width) {
         if (times <= 0) return;
         removeFlash();
         final View v = new View(this);
         GradientDrawable g = new GradientDrawable();
         g.setColor(Color.TRANSPARENT);
-        g.setStroke(dp(9), color);
+        g.setStroke(dp(width), color);
         v.setBackground(g);
         v.setAlpha(0f);
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(
@@ -188,10 +189,11 @@ public class OverlayService extends Service {
             return;
         }
         flashView = v;
-        final long step = 800;                      // per blink: 140 ms in, held to 480 ms, 300 ms out
+        final long step = ms;                       // per blink at 800 ms: 140 ms in, held to 480 ms, 300 ms out
+        final long in = step * 140 / 800, hold = step * 480 / 800, out = step * 300 / 800;
         for (int i = 0; i < times; i++) {
-            ui.postDelayed(() -> { if (flashView == v) v.animate().alpha(1f).setDuration(140).start(); }, i * step);
-            ui.postDelayed(() -> { if (flashView == v) v.animate().alpha(0f).setDuration(300).start(); }, i * step + 480);
+            ui.postDelayed(() -> { if (flashView == v) v.animate().alpha(1f).setDuration(in).start(); }, i * step);
+            ui.postDelayed(() -> { if (flashView == v) v.animate().alpha(0f).setDuration(out).start(); }, i * step + hold);
         }
         ui.postDelayed(() -> { if (flashView == v) removeFlash(); }, times * step + 100);
     }
@@ -292,7 +294,9 @@ public class OverlayService extends Service {
         b.bg = color(o.optString("bg", ""), 0xE6141A26);
         b.fg = color(o.optString("fg", ""), 0xFFFFFFFF);
         b.accent = color(o.optString("accent", ""), 0xFFFFD54F);
-        b.flash = (int) clamp(o.optDouble("flash", 0), 0, 6);
+        b.flash = (int) clamp(o.optDouble("flash", 0), 0, 20);
+        b.flashMs = (int) clamp(o.optDouble("flashMs", 800), 350, 2000);     // never faster than about 3 blinks a second
+        b.flashWidth = (int) clamp(o.optDouble("flashWidth", 9), 2, 40);
         b.flashColor = color(o.optString("flashColor", ""), b.accent | 0xFF000000);
         return b;
     }
