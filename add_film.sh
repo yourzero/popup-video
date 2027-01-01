@@ -104,6 +104,13 @@ echo "== $SLUG: bubbles for \"$TITLE\""
      --meta "/app/work/$SLUG/meta.json" --out "/app/work/$SLUG/cues.json" ${STRICT:+--strict}
 cp "$W/cues.json" "$P/cues/$SLUG.json"; chown "$RUN_AS" "$P/cues/$SLUG.json"
 echo "== done: cues/$SLUG.json"
+if "${RUN[@]}" /app/film_extras.py "/app/work/$SLUG" "/app/work/$SLUG/cues.json" "/app/work/$SLUG/extras.json" &&
+   [ -s "$W/extras.json" ]; then
+  mkdir -p "$P/cues/extras"; chown "$RUN_AS" "$P/cues/extras"
+  cp "$W/extras.json" "$P/cues/extras/$SLUG.json.part"
+  chown "$RUN_AS" "$P/cues/extras/$SLUG.json.part"
+  mv "$P/cues/extras/$SLUG.json.part" "$P/cues/extras/$SLUG.json"
+fi
 if [ -n "${DIR:-}" ] && [ "${TAKES:-1}" = 1 ]; then    # library film: also find its long takes (slow; the bubbles are already live)
   bash "$P/add_takes.sh" "$DIR" || echo "long-take scan failed (the trivia bubbles are not affected)"
 fi

@@ -330,6 +330,10 @@ def make(req):
         n2 = install(os.path.join(w, "cues.json"), dst, [name, title])
         log("second batch: %s.json now has %d bubbles" % (slug, n2))
         n = n2
+    if checked:
+        extras = os.path.join(popup.CUES, "extras", slug + ".json")
+        if run([os.path.join(HERE, "film_extras.py"), w, dst, extras], logf, 300) != 0:
+            log("optional film extras unavailable; the checked trivia stays")
     note(slug, "ok, %d bubbles%s" % (n, "" if checked else ", timing unchecked"))
 
 

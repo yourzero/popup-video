@@ -19,7 +19,7 @@ Shots after the last line of dialogue (credits) and shots where nothing moves (t
 To overrule it for one take, set "sure" and add "by_hand": "<why>" in the output file; a re-run keeps that.
 Stdlib only.
 """
-import argparse, json, os, re, time
+import argparse, bisect, json, os, re, time
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--frames", required=True)
@@ -77,11 +77,24 @@ while i < n:
         i += 1
 
 last_line = None
+# A cut on its own is usually just a reverse angle. Suggest a scene transition
+# only for a fade or a pronounced cut in a sustained break in the dialogue.
+transitions = {T[b] for b in still[1::2] if b < n}
 if a.srt and os.path.exists(a.srt):
-    ends = re.findall(r"--> (\d+):(\d\d):(\d\d)[,.](\d+)", open(a.srt, errors="replace").read())
-    if ends:
-        h, mi, s, ms = ends[-1]
-        last_line = int(h) * 3600 + int(mi) * 60 + int(s) + int(ms[:3].ljust(3, "0")) / 1000
+    stamp = r"(\d+):(\d\d):(\d\d)[,.](\d+)"
+
+    def seconds(h, mi, s, ms):
+        return int(h) * 3600 + int(mi) * 60 + int(s) + int(ms[:3].ljust(3, "0")) / 1000
+
+    cuts = [T[b] for b in hard if M[b] >= 10.0]
+    with open(a.srt, errors="replace") as f:
+        for match in re.finditer(stamp + r"\s*-->\s*" + stamp, f.read()):
+            start, end = seconds(*match.groups()[:4]), seconds(*match.groups()[4:])
+            if last_line is not None and start - last_line >= 6:
+                k = bisect.bisect_right(cuts, start) - 1
+                if k >= 0 and cuts[k] > last_line:
+                    transitions.add(cuts[k])
+            last_line = max(last_line or 0, end)
 
 
 def hms(x):
@@ -129,7 +142,8 @@ except (FileNotFoundError, KeyError, ValueError):
     pass
 doc = {"title": a.title, "made": time.strftime("%Y-%m-%d %H:%M"), "frames": n, "fps": round(fps, 3),
        "shots": len(bounds) - 1, "median_shot_s": round(lengths[len(lengths) // 2], 2),
-       "announce_from_s": a.min, "takes": takes}
+       "announce_from_s": a.min, "takes": takes,
+       "sceneBreaks": sorted({round(t, 2) for t in transitions if 0 < t < (last_line or T[-1])})}
 os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
 json.dump(doc, open(a.out, "w"), indent=1)
 print("%d frames, %.3f fps, %d shots, median shot %.1f s" % (n, fps, doc["shots"], doc["median_shot_s"]))

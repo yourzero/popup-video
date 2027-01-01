@@ -15,6 +15,9 @@ import argparse, html, ipaddress, json, os, re, socket, sys, time, urllib.error,
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from model_call import completion
+
 LLM_URL = os.environ.get("LLM_URL", "http://localhost:8020/v1/chat/completions")     # any OpenAI-compatible chat endpoint
 LLM_MODEL = os.environ.get("LLM_MODEL", "default")
 SEARX = os.environ.get("SEARX_URL", "http://searxng:8080")
@@ -207,13 +210,13 @@ def tool_specs():
         for n, (_, d, p) in TOOLS.items()]
 
 
-def llm(messages, tools=None, max_tokens=1500):
-    body = {"model": LLM_MODEL, "messages": messages, "temperature": 0.4, "max_tokens": max_tokens,
+def llm(messages, tools=None, max_tokens=1500, temperature=0.4):
+    body = {"model": LLM_MODEL, "messages": messages, "temperature": temperature, "max_tokens": max_tokens,
             "chat_template_kwargs": {"enable_thinking": False}}
     if tools:
         body["tools"] = tools
     req = urllib.request.Request(LLM_URL, json.dumps(body).encode(), {"Content-Type": "application/json"})
-    return json.load(urllib.request.urlopen(req, timeout=600))["choices"][0]["message"]
+    return completion(req, timeout=600)["choices"][0]["message"]
 
 
 MENTIONS = """Below is the dialogue of the film "{title}" ({year}), with timestamps.

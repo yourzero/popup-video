@@ -10,8 +10,8 @@ by design.
 
 <p align="center"><img src="docs/interstellar.jpg" width="820" alt="A scene from Interstellar with a trivia bubble about how its waves were made"></p>
 <p align="center"><sub>Interstellar (2014), with a bubble the pipeline wrote for this scene. Rendered from the film file with the
-bubble laid over it. This speech-bubble look and the tagged one further down are two styles being added as options;
-the app today draws the plain dark box in the drawings below. Shots from a real TV are on the way.</sub></p>
+bubble laid over it. The system overlay draws the plain dark box shown below. Player apps can render their own
+styles using the cue service.</sub></p>
 
 It started as "wouldn't it be fun if films had those old music-video fact bubbles" and got out of hand over a few
 evenings of watching films. It is one person's living-room setup, made public as it is. Expect to tinker.
@@ -54,19 +54,21 @@ For a game you recorded and watch later, the same bubbles do two jobs.
   and background only: every source sentence about this season is deleted before the model sees it, so a bubble
   cannot tell you how the game, or the season, turns out.
 - **Heads-ups** (right). About 15 seconds before something out of the ordinary, a bubble says "Heads-up: big play
-  coming" and a frame blinks around the screen. Look up from your phone. A big play here is a turnover, a long
-  bomb, a trick play, a fight, a call everyone will argue about; not the routine score at the end of a long
-  drive. It never says what is coming.
+  coming" and a frame blinks around the screen. Look up from your phone. Think of a turnover, a trick play or
+  a call everyone will argue about tomorrow. A football touchdown qualifies only if the stakes are high or the
+  play itself is spectacular. A second pass through the captions checks why it matters. The alert never says
+  what is coming.
 - **Team tint.** The frame's yellow leans slightly towards the colour of the team the play is good for. Whether a
   person can be trained to feel that before reading anything is an open experiment (`PLAY_TINT`, 0 = plain yellow).
 
-- **Formation labels** (experimental). While the teams are lined up, two short labels pop up near the middle of
-  the screen, each on its team's side of the ball, and fade out by the snap. The offense's says the personnel and
+- **Formation labels** (experimental). While the teams are lined up, two short labels pop up at the top of the
+  screen, above the players, each on its team's side of the ball, and fade out by the snap. The offense's says the personnel and
   the set: "11 personnel · 3 WR / Shotgun · trips near side" (11 = one back, one tight end). The defense's says the
   base scheme, the package and the count: "3-4 · nickel / 6 in box · 1 deep". Now and then a normal bubble explains
   a term the first time it comes up, or says what this offense has done so far from the same look. Nothing ever
   says what the play turns out to be. Where public data exists it replaces the picture: the official play-by-play
-  for shotgun and no-huddle, depth charts for the base defense, rosters for who is a tight end. The player shows
+  for shotgun and no-huddle, depth charts for the base defense, rosters for who is a tight end, charting data for
+  the number of defenders in the box (it comes out a few days after a game; without it that number is left out). The player shows
   the labels from `cues/formations/<game>.json`; the tool that writes that file is not in the repo yet. Finding the
   moment before each snap works with a local vision model; reading the formation still needs a stronger one.
 
@@ -172,6 +174,10 @@ python3 find_plays.py --title "Chicago Bears vs Green Bay Packers" --league NFL 
         --srt work/game/subs.srt --out cues/plays/<same name as the cue file>.json
 ```
 
+Add `--review-touchdowns` to check possible football touchdowns from a previous detection run.
+It reuses the original candidates and team colours. `--reuse` works offline using cached decisions.
+Keep the raw output and review files private alongside the captions.
+
 ## Settings
 
 Everything is in `.env` (see `.env.example`). The ones you may want to play with:
@@ -182,7 +188,8 @@ Everything is in `.env` (see `.env.example`). The ones you may want to play with
 | `PLAY_FLASH` | `2` | How often the frame blinks for a big play (0 = off, up to 20) |
 | `PLAY_FLASH_MS` | `800` | How long one blink takes, in ms (350 at the fastest) |
 | `PLAY_FLASH_DP` | `9` | How thick the blinking frame is |
-| `LINEUP_Y` | `0.36` | Formation labels: how far down the screen they sit (0 = top, 1 = bottom) |
+| `LINEUP_Y` | `0.085` | Formation labels: how far down the screen their centre is (0 = top, 1 = bottom); the default is above the players |
+| `LINEUP_Y_BUSY` | `0.32` | The same while a bubble is up in the top corner, so that they sit below it |
 | `LINEUP_DX` | `0.19` | Formation labels: how far left and right of the middle |
 | `PLAY_TINT` | `0.1` | How far the frame's yellow moves towards the team colour (0 = plain yellow) |
 | `AUTO_PER_DAY` | `8` | Most films the automatic runner makes bubbles for in a day |
@@ -191,12 +198,84 @@ Everything is in `.env` (see `.env.example`). The ones you may want to play with
 Bubble size, corner and colours are constants at the top of `popup.py`. A film whose bubbles all come early
 or late: add `"offset": -3` (seconds) at the top of its cue file. Cue files are re-read every 30 seconds.
 
+## Interactive bubbles
+
+Players that support effect questions can show **How did they do that?** during a shot.
+You can pause, wind back and look again. Ask for a hint, then reveal the method when you're ready.
+Only an explicit action shows either one. The usual playback controls never reveal the answer.
+
+These controls belong to a compatible player. The standalone Android overlay shows the ordinary
+fact at its reviewed time. In a player with the **Bubbles** menu, press **Up → Tune → Bubbles**. When a question is
+available, move left to **Hint** and press **OK**. Press **OK** on **Reveal** for the answer.
+If you rewind past the prompt, the question stays in the menu and the hint locks again.
+
+| Bubbles setting | When normal bubbles return |
+| --- | --- |
+| Quiet until the next scene | At the next likely change within five minutes, otherwise after two minutes of playback |
+| Quiet for 5 minutes | Five minutes further along in the video. Pausing stops the clock |
+| Mute for this playback | When you start another video or end playback |
+| Alerts only | Long takes and big plays still get a heads-up. Other bubbles return next playback |
+
+Choose **Normal** to bring back all bubbles sooner. Skipped bubbles stay skipped.
+
+The film pipeline runs `film_extras.py` after it installs the checked facts. The model picks
+subtitle lines for likely scene changes and identifies visible effects with an existing sourced
+explanation. It chooses from a short list of hints. Timing based on dialogue can be wrong,
+especially in scenes with little speech. For library films, the long-take scan also looks for
+fades and cuts during breaks in the dialogue.
+
+To add this to an older, reviewed cue sheet, run
+`python3 film_extras.py work/<slug> cues/<slug>.json cues/extras/<slug>.json`
+with the usual model settings. Keep the generated file private. Editing the underlying facts
+or timing invalidates it. An optional top-level `"sceneBreaks": [90, 223.5]` in the main file
+overrides estimated breaks. The times are in seconds and follow the film's offset.
+
 ## For player apps
 
 A player that would rather draw the bubbles itself can ask the cue service
-(`GET :8765/v1/cues?jellyfinId=<item id>&draws=1&kinds=trivia,take,play,formation,lineup`). The overlay then leaves the
+(`GET :8765/v1/cues?jellyfinId=<item id>&draws=1&kinds=trivia,take,play,formation,lineup,effect&scenes=1`). The overlay then leaves the
 kinds the app asked for to the app and keeps drawing only the others, so nothing shows twice and a kind the app has
 not learned yet still appears. The contract is in the docstring of `cue_server.py`.
+
+Request `effect` only if you support separate Hint and Reveal actions and enforce `safeAt` even
+after seeking. A player without `effect` gets the normal fact at its original time. With
+`scenes=1`, the service includes `sceneBreaks` in both the response and its version calculation.
+Keep polling with `draws=1` while silenced so the external overlay stays quiet too.
+
+Open [the overlay studio](samples/overlay-preview.html) locally in a browser to compare six designs
+against three fictional scenes. The preview runs offline. Editing its sample text leaves the TV
+and cue files alone.
+
+**Marquee** uses a navy card with gold trim for trivia (including sports trivia), long takes and
+effect questions. To point at a detail, add e.g. `"target": {"x": 0.63, "y": 0.42}` to the trivia
+cue or the effect object. Measure from the top left of the whole screen. The effect appears at a
+different time from the fact, so it needs its own target. Leave it out if the subject isn't known.
+
+**Footnote** uses white text on a soft 44% wash for play warnings, formations and their notes.
+The cue service supplies dark `shade` and `shade2` colours. Blend them in a fixed order for warnings.
+A lineup's optional `offenseTeam` matches a team name or unique nickname from the play file so that
+the first colour belongs to the offense. Use a neutral wash when that match is uncertain.
+
+### Checking playback
+
+Run `python3 -I -B -m unittest discover -s tests` from the checkout. The standalone tests
+use invented commentary and captions. They exercise seeking, scene changes, effect timing,
+lineup placement and football alert selection without contacting a TV or a model.
+
+To inspect a running service without telling the overlay to stand down, omit `draws=1`.
+Replace `ITEM_ID` with a Jellyfin item ID. A successful response can contain spoilers.
+The second command prints only times and kinds.
+
+```sh
+curl -fsS http://127.0.0.1:8765/v1/health
+curl -fsS 'http://127.0.0.1:8765/v1/cues?jellyfinId=ITEM_ID&kinds=trivia,effect,take,play,formation,lineup&scenes=1' |
+  python3 -c 'import json,sys; print([(c["t"], c["kind"]) for c in json.load(sys.stdin)["cues"]])'
+```
+
+A 404 means no matching sheet was found. Check the filename and title match, then allow
+30 seconds for the next file scan. After changing Python code, restart the affected containers.
+The optional `POPARR_SOCKET` lookup is off by default. The standalone services work from
+local cue files without a separate manager.
 
 ## Rough edges
 

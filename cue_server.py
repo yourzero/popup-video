@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Cue service: hands a film's bubbles to a player app that draws them itself, over plain HTTP on the LAN.
 
-    GET /v1/cues?jellyfinId=<item id>[&title=<name>&year=<yyyy>][&draws=1][&kinds=trivia,take,play,formation,lineup]
+    GET /v1/cues?jellyfinId=<item id>[&title=<name>&year=<yyyy>][&draws=1][&kinds=trivia,take,play,formation,lineup,effect][&scenes=1]
         200 {"title": "...", "version": "<hash>", "cues": [{"t": 521.0, "text": "...", "kind": "trivia", "dur": 9}],
              "picture": {"bar": 140, "screenHeight": 1080}}     picture: only once measured (black bar top and bottom, px)
         kinds (optional): which cue kinds the client can draw. Without it only "trivia" and "take" are sent, because a
         client may reject a whole answer that holds a kind it does not know. The kinds:
           trivia     a fact about the film or the teams
+          effect     replaces one trivia fact with a question during the shot. "id" stays stable on reload,
+                     "text" is the prompt. Offer "hint" then "answer" on separate explicit actions only, after
+                     the prompt has appeared and while position >= "safeAt" (seconds). Never reveal on resume.
+                     Clients without this kind receive the ordinary fact at its reviewed time.
           take       heads-up before a long take
           play       heads-up before a big play of a recorded game; also carries "flash": <n> (blink a frame around the
                      screen n times), "flashMs" (how long one blink takes), "flashWidth" (frame thickness, dp) and
@@ -14,12 +18,16 @@
           formation  how the offense lines up before a snap (experimental); short, and better dropped than shown late
           lineup     the same as two short labels (experimental): "offense" and "defense" (text, may hold one line
                      break), "left" ("offense" or "defense": which of the two is on the left of the screen), "dur"
-                     and "fadeMs" (stand that long, then fade out that slowly; meant to sit near the middle of the
-                     screen, each on its team's side of the ball) and sometimes "note" (a line that explains a term,
+                     and "fadeMs" (stand that long, then fade out that slowly; meant to sit at the top of the
+                     screen, above the players, each on its team's side of the ball) and sometimes "note" (a line that explains a term,
                      for a normal bubble). "xLeft", "xRight", "y" (0-1 of the screen: where the centres of the left
                      and the right label go) and "width" (the widest a label may get, 0-1 of the screen width) say
                      where the overlay would draw them, so a client can follow the same settings.
                      "text" holds both labels on one line for a client that shows one bubble.
+        Optional "target": {"x":0.25,"y":0.5} marks a detail in full screen coordinates (0..1, from top left).
+        "shade" and "shade2" are optional dark #RRGGBB colours. Use both in fixed order for a play warning.
+        For a lineup they correspond to offense and defense respectively. Apply transparency in the renderer.
+        scenes=1 adds "sceneBreaks", sorted seconds of likely scene transitions. Empty means no data.
         404 {"status": "none"}            no bubbles for this film
     GET /v1/health
         200 {"ok": true, "films": <n>}
@@ -32,7 +40,7 @@ for 180 s after the last such request the overlay player (popup.py) posts only t
 nothing shows twice and a kind the app does not know yet is still shown.
 Runs as container `popup-cues` (same compose project as the player); see README.md.
 """
-import hashlib, http.server, json, os, re, sys, time, urllib.parse, urllib.request
+import hashlib, http.server, json, math, os, re, socket, sys, time, urllib.parse, urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))    # python -I leaves the script's folder out
 import popup                                   # load_cues (long takes merged), norm, slug, log, JF_URL, JF_KEY
@@ -101,16 +109,82 @@ def find(q):
 OLD_KINDS = ("trivia", "take")     # what every client knows; a newer kind ("play") goes only to a client that asks for it
 
 
-def payload(doc, kinds=OLD_KINDS):
+def valid_time(value):
+    return type(value) in (int, float) and 0 <= value < 1e7
+
+
+def scene_breaks(doc):
+    # Explicit markers override inference. The video scan is always in file time.
+    def seconds(values, shift):
+        if not isinstance(values, list):
+            return set()
+        return {round(t + shift, 2) for t in values if valid_time(t) and t + shift > 0}
+
+    off = doc.get("offset", 0)
+    if "sceneBreaks" in doc:
+        return sorted(seconds(doc["sceneBreaks"], off))
+    measured = seconds(doc.get("_measured_breaks"), 0)
+    dialogue = seconds(doc.get("_dialogue_breaks"), off)
+    # A new scene's first spoken line can be a few seconds after the picture changes.
+    inferred = sorted(measured | {t for t in dialogue if not any(abs(t - m) < 8 for m in measured)})
+    result = []
+    for t in inferred:
+        if not result or t - result[-1] >= 12:
+            result.append(t)
+    return result
+
+
+def target_fields(c):
+    point = c.get("target")
+    if "moved_from" in c or not isinstance(point, dict):
+        return {}
+    if not all(type(point.get(k)) in (int, float) and 0 <= point[k] <= 1 for k in ("x", "y")):
+        return {}
+    return {"target": {k: point[k] for k in ("x", "y")}}
+
+
+def effect_cue(c, shift, answer):
+    """Reuse the checked fact. Never send a second automatic copy of the answer."""
+    effect = c.get("effect")
+    if not isinstance(effect, dict) or "moved_from" in c:
+        return None
+    start = effect.get("t")
+    hint = effect.get("hint")
+    if not valid_time(start) or not 0 <= c["t"] - start <= 12 or start + shift < 0:
+        return None
+    if not isinstance(hint, str) or not 1 <= len(hint.strip()) <= 140 or hint.strip() == answer:
+        return None
+    key = "%s\n%s" % (start, answer)
+    return {"kind": "effect", "id": "fx-" + hashlib.sha256(key.encode()).hexdigest()[:16],
+            "t": round(start + shift, 2), "dur": 6, "text": "Watch closely. How did they pull off this effect?",
+            "hint": hint.strip(), "answer": answer, "safeAt": math.ceil((c["t"] + shift) * 100) / 100,
+            **target_fields(effect)}
+
+
+def payload(doc, kinds=OLD_KINDS, scenes=False):
     off = doc.get("offset", 0)
     cues = []
     for c in doc["cues"]:
         text = " ".join(str(c.get("text", "")).split())
-        if not text or c.get("kind", "trivia") not in kinds:
-            continue
         kind = c.get("kind", "trivia")
-        cue = {"t": round(c["t"] + (0 if c.get("fixed") else off), 2), "text": text, "kind": kind,
+        if not text or kind == "effect":  # interactive questions live on the underlying verified trivia
+            continue
+        shift = 0 if c.get("fixed") else off
+        if kind == "trivia" and "effect" in kinds and "effect" in c:
+            question = effect_cue(c, shift, text)
+            if question:
+                cues.append(question)
+                continue
+        if kind not in kinds:
+            continue
+        cue = {"t": round(c["t"] + shift, 2), "text": text, "kind": kind,
                "dur": c["secs"] if kind == "formation" and c.get("secs") else max(8, min(20, 4 + len(text) // 12))}
+        if kind == "trivia":
+            cue.update(target_fields(c))
+        if kind in ("play", "lineup", "formation"):
+            for key in ("shade", "shade2"):
+                if isinstance(c.get(key), str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", c[key]):
+                    cue[key] = c[key]
         if kind == "lineup":
             cue.update(offense=c["offense"], defense=c["defense"], left=c["left"], dur=c["secs"], fadeMs=c["fade_ms"],
                        xLeft=round(0.5 - popup.LINEUP_DX, 3), xRight=round(0.5 + popup.LINEUP_DX, 3), y=popup.LINEUP_Y,
@@ -123,11 +197,57 @@ def payload(doc, kinds=OLD_KINDS):
                 cue["tint"] = c["tint"]                     # ...in this colour (the team it is good for), else the accent
         cues.append(cue)
     cues.sort(key=lambda c: c["t"])
-    version = hashlib.sha1(json.dumps(cues, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
-    return {"title": doc["title"], "version": version, "cues": cues}
+    body = {"title": doc["title"], "cues": cues}
+    if scenes:
+        body["sceneBreaks"] = scene_breaks(doc)
+    version_data = body if scenes else cues
+    body["version"] = hashlib.sha1(json.dumps(version_data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
+    return body
 
 
-def answer(path_and_query):
+def poparr_lookup(jid, kinds, scenes, shield):
+    path = os.getenv("POPARR_SOCKET")
+    if not path or not re.fullmatch("[0-9a-f]{32}",jid):
+        return {}
+    try:
+        with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as client:
+            client.settimeout(2.4)
+            client.connect(path)
+            query = dict(id=jid,kinds=kinds,scenes=scenes,shield=shield)
+            client.sendall(json.dumps(query).encode()+b"\n")
+            with client.makefile("rb") as stream:
+                reply = json.loads(stream.readline(2*1024*1024+1024))
+            if isinstance(reply,dict):
+                return reply
+    except (OSError,ValueError):
+        pass
+    return {}
+
+
+def combine(manual, sheet, preview):
+    """Keep authored kinds. A requested Shield preview replaces only its own layer."""
+    if not manual or not sheet:
+        return manual or sheet
+    old, new = manual["cues"], sheet["cues"]
+    replace = set(preview)
+    # Questions and their automatic answers are one group.
+    if replace.intersection(("trivia","effect")):
+        replace.update(("trivia","effect"))
+    keep = {c["kind"] for c in old} - replace
+    if keep.intersection(("trivia","effect")):
+        keep.update(("trivia","effect"))
+    cues = [c for c in old if c["kind"] in keep] + [c for c in new if c["kind"] not in keep]
+    body = dict(title=manual["title"],cues=sorted(cues,key=lambda x:x["t"]))
+    if "sceneBreaks" in sheet or "sceneBreaks" in manual:
+        body["sceneBreaks"] = (None if "scene" in replace else manual.get("sceneBreaks")) or sheet.get("sceneBreaks",[])
+    raw = json.dumps(body,sort_keys=True,ensure_ascii=False).encode()
+    if len(raw)>2*1024*1024-512 or len(cues)>2000:
+        return manual
+    body["version"] = hashlib.sha256(raw).hexdigest()[:12]
+    return body
+
+
+def answer(path_and_query, *, shield=False):
     """-> (status, body dict) for a GET."""
     u = urllib.parse.urlsplit(path_and_query[:2000])
     q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
@@ -148,11 +268,21 @@ def answer(path_and_query):
                 os.replace(mark + ".tmp", mark)
             except OSError as e:
                 popup.log("could not write", mark, e)
-        doc = find(q)
-        if not doc:
-            return 404, {"status": "none"}
         asked = [k.strip() for k in (q.get("kinds") or "").split(",") if k.strip()]
-        body = payload(doc, tuple(asked) if asked else OLD_KINDS)
+        kinds = tuple(k for k in popup.KINDS if k in asked) if asked else OLD_KINDS
+        scenes = q.get("scenes") == "1"
+        result = poparr_lookup(jid,kinds,scenes,shield and q.get("draws")=="1")
+        if result.get("managed") and popup.STATE and q.get("draws")=="1" and re.fullmatch("[0-9a-f]{32}",jid):
+            try:
+                with open(os.path.join(popup.STATE,"managed-"+jid),"w"):
+                    pass
+            except OSError:
+                pass
+        doc = find(q)
+        manual = payload(doc,kinds,scenes=scenes) if doc else None
+        body = combine(manual,result.get("sheet"),result.get("preview",[]))
+        if not body or (not manual and not body["cues"] and not body.get("sceneBreaks")):
+            return 404, {"status":"none"}
         pic = picture(jf_item(q.get("jellyfinId")))
         if pic:
             body["picture"] = pic
@@ -168,7 +298,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         try:
-            status, body = answer(self.path)
+            shield = (self.client_address[0] == os.getenv("POPARR_SHIELD_IP") and
+                      self.headers.get("X-Popup-Client") == "McTheater")
+            status, body = answer(self.path,shield=shield)
         except Exception as e:
             popup.log("error:", repr(e))
             status, body = 500, {"error": "internal"}

@@ -1,5 +1,17 @@
 # your settings and keys
 .env
+*.env
+.env.*
+!.env.example
+dashboard.password
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.sqlite-*
+*.srt
+*.vtt
+*.raw*.txt
+*.jsonl
 overlay-app/senders.txt
 state/
 searxng/config/

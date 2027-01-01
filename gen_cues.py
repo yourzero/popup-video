@@ -9,6 +9,9 @@ Stdlib only.
 """
 import argparse, json, os, re, sys, time, urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from model_call import completion
+
 LLM_URL = os.environ.get("LLM_URL", "http://localhost:8020/v1/chat/completions")     # any OpenAI-compatible chat endpoint
 LLM_MODEL = os.environ.get("LLM_MODEL", "default")
 
@@ -35,7 +38,8 @@ Output ONLY a JSON array, no prose, no code fence. Each element:
 
 
 def load_srt(path):
-    raw = open(path, encoding="utf-8", errors="replace").read().replace("\r", "")
+    with open(path, encoding="utf-8", errors="replace") as captions:
+        raw = captions.read().replace("\r", "")
     rows = []
     for block in re.split(r"\n\s*\n", raw):
         m = re.search(r"(\d+):(\d\d):(\d\d)[,.]\d+\s*-->", block)
@@ -132,7 +136,7 @@ def llm(system, user, temperature, max_tokens):
     for wait in (0, 20, 60, 120):             # the LLM server sometimes drops a connection or restarts
         time.sleep(wait)
         try:
-            resp = json.load(urllib.request.urlopen(req, timeout=900))
+            resp = completion(req, timeout=900)
             break
         except Exception as e:
             err = e
